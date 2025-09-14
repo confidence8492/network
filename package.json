@@ -1,0 +1,12 @@
+{
+  "name": "network-traffic-monitor",
+  "version": "1.0.0",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^23.0.0",
+    "systeminformation": "^5.17.12"
+  }
+}

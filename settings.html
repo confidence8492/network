@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>設定</title>
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+  <style>
+    body, html {
+      margin: 0;
+      padding: 0;
+      overflow: auto;
+    }
+    .container {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding-top: 30px; /* 適應 macOS 原生標題列 */
+    }
+  </style>
+</head>
+<body class="bg-gray-100 p-4">
+  <div class="container max-w-md mx-auto bg-white p-6 rounded-lg shadow-lg">
+    <h1 class="text-xl font-bold mb-4">設定</h1>
+    <form id="settingsForm" class="space-y-4">
+      <div>
+        <label class="block font-semibold mb-1 text-sm">更新間隔 (毫秒)</label>
+        <input type="number" id="updateInterval" min="50" max="1000" step="10" class="w-full p-2 border rounded text-sm" value="100">
+      </div>
+      <div>
+        <label class="block font-semibold mb-1 text-sm">顯示區間 (秒)</label>
+        <input type="number" id="displaySeconds" min="1" max="10" step="0.1" class="w-full p-2 border rounded text-sm" value="2">
+      </div>
+      <div>
+        <label class="block font-semibold mb-1 text-sm">波形平滑度 (0-1)</label>
+        <input type="number" id="tension" min="0" max="1" step="0.1" class="w-full p-2 border rounded text-sm" value="0.8">
+      </div>
+      <div class="flex space-x-2">
+        <button type="submit" class="flex-1 bg-blue-500 text-white p-2 rounded text-sm">儲存</button>
+        <button type="button" id="cancelButton" class="flex-1 bg-gray-300 text-gray-700 p-2 rounded text-sm hover:bg-gray-400">取消</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    async function loadSettings() {
+      const settings = await window.electronAPI.getSettings();
+      document.getElementById('updateInterval').value = settings.updateInterval;
+      document.getElementById('displaySeconds').value = settings.displaySeconds;
+      document.getElementById('tension').value = settings.tension;
+    }
+
+    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const settings = {
+        updateInterval: parseInt(document.getElementById('updateInterval').value),
+        displaySeconds: parseFloat(document.getElementById('displaySeconds').value),
+        tension: parseFloat(document.getElementById('tension').value)
+      };
+      await window.electronAPI.saveSettings(settings);
+      window.close();
+    });
+
+    document.getElementById('cancelButton').addEventListener('click', () => {
+      window.close();
+    });
+
+    loadSettings();
+  </script>
+</body>
+</html>

@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Network Traffic Monitor</title>
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-100 p-4">
+  <div class="max-w-4xl mx-auto bg-white p-6 rounded-lg shadow-lg">
+    <h1 class="text-2xl font-bold mb-4">Network Traffic Monitor</h1>
+    <p><span class="font-semibold">Interface:</span> <span id="interface">Loading...</span></p>
+    <div class="mt-4">
+      <canvas id="trafficChart"></canvas>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+  <script>
+    let currentSettings = {};
+    let trafficChart;
+    let updateIntervalId;
+    const ctx = document.getElementById('trafficChart').getContext('2d');
+    const downloadData = [];
+    const uploadData = [];
+    const labels = [];
+
+    // 移動平均平滑演算法
+    function movingAverage(data, windowSize) {
+      const result = [];
+      for (let i = 0; i < data.length; i++) {
+        const start = Math.max(0, i - windowSize + 1);
+        const window = data.slice(start, i + 1);
+        const avg = window.reduce((sum, val) => sum + parseFloat(val), 0) / window.length;
+        result.push(avg.toFixed(2));
+      }
+      return result;
+    }
+
+    // 監聽設定更新
+    window.addEventListener('message', (event) => {
+      if (event.data.type === 'settings-updated') {
+        currentSettings = event.data.settings;
+        initializeChart();
+        startUpdating();
+      }
+    });
+
+    async function initializeApp() {
+      currentSettings = await window.electronAPI.getSettings();
+      initializeChart();
+      startUpdating();
+    }
+
+    function initializeChart() {
+      const maxDataPoints = Math.floor(currentSettings.displaySeconds * 10); // 例如 2秒 = 20點 (100ms間隔)
+
+      // 清空舊數據
+      downloadData.length = 0;
+      uploadData.length = 0;
+      labels.length = 0;
+
+      if (trafficChart) {
+        trafficChart.destroy();
+      }
+
+      trafficChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [
+            {
+              label: 'Download Speed (KB/s)',
+              data: downloadData,
+              borderColor: '#3b82f6',
+              backgroundColor: 'rgba(59, 130, 246, 0.2)',
+              fill: true,
+              tension: currentSettings.tension, // 動態平滑度
+              pointRadius: 0, // 移除圓形節點
+              pointHitRadius: 0 // 移除節點交互範圍
+            },
+            {
+              label: 'Upload Speed (KB/s)',
+              data: uploadData,
+              borderColor: '#ef4444',
+              backgroundColor: 'rgba(239, 68, 68, 0.2)',
+              fill: true,
+              tension: currentSettings.tension, // 動態平滑度
+              pointRadius: 0, // 移除圓形節點
+              pointHitRadius: 0 // 移除節點交互範圍
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          animation: false,
+          scales: {
+            x: {
+              display: true,
+              title: {
+                display: true,
+                text: 'Time'
+              },
+              ticks: {
+                maxTicksLimit: 10,
+                callback: function(value, index, values) {
+                  return labels[index] || '';
+                }
+              }
+            },
+            y: {
+              display: true,
+              title: {
+                display: true,
+                text: 'Speed (KB/s)'
+              },
+              beginAtZero: true
+            }
+          }
+        }
+      });
+    }
+
+    function startUpdating() {
+      if (updateIntervalId) {
+        clearInterval(updateIntervalId);
+      }
+      updateIntervalId = setInterval(updateNetworkStats, currentSettings.updateInterval);
+      updateNetworkStats();
+    }
+
+    async function updateNetworkStats() {
+      const stats = await window.electronAPI.getNetworkStats();
+      console.log('Network stats:', stats);
+
+      if (stats && stats.rx_sec != null && stats.tx_sec != null) {
+        document.getElementById('interface').textContent = stats.iface;
+
+        const downloadSpeed = (stats.rx_sec / 1024).toFixed(2);
+        const uploadSpeed = (stats.tx_sec / 1024).toFixed(2);
+        const timeLabel = new Date().toLocaleTimeString('zh-TW', {
+          hour12: false,
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          fractionalSecondDigits: 1
+        });
+
+        const maxDataPoints = Math.floor(currentSettings.displaySeconds * 10);
+
+        if (downloadData.length < maxDataPoints) {
+          downloadData.push(downloadSpeed);
+          uploadData.push(uploadSpeed);
+          labels.push(timeLabel);
+        } else {
+          downloadData.shift();
+          uploadData.shift();
+          labels.shift();
+          downloadData.push(downloadSpeed);
+          uploadData.push(uploadSpeed);
+          labels.push(timeLabel);
+        }
+
+        // 應用移動平均平滑
+        const smoothedDownload = movingAverage(downloadData, 3);
+        const smoothedUpload = movingAverage(uploadData, 3);
+        trafficChart.data.datasets[0].data = smoothedDownload;
+        trafficChart.data.datasets[1].data = smoothedUpload;
+
+        console.log('Chart data:', { labels, downloadData, uploadData, smoothedDownload, smoothedUpload });
+
+        trafficChart.update('none');
+      } else {
+        console.warn('Invalid or missing network stats, using zero values');
+        const timeLabel = new Date().toLocaleTimeString('zh-TW', {
+          hour12: false,
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          fractionalSecondDigits: 1
+        });
+        const maxDataPoints = Math.floor(currentSettings.displaySeconds * 10);
+        if (downloadData.length < maxDataPoints) {
+          downloadData.push(0);
+          uploadData.push(0);
+          labels.push(timeLabel);
+        } else {
+          downloadData.shift();
+          uploadData.shift();
+          labels.shift();
+          downloadData.push(0);
+          uploadData.push(0);
+          labels.push(timeLabel);
+        }
+        // 應用移動平均平滑
+        const smoothedDownload = movingAverage(downloadData, 3);
+        const smoothedUpload = movingAverage(uploadData, 3);
+        trafficChart.data.datasets[0].data = smoothedDownload;
+        trafficChart.data.datasets[1].data = smoothedUpload;
+
+        trafficChart.update('none');
+      }
+    }
+
+    initializeApp();
+  </script>
+</body>
+</html>
